@@ -3,7 +3,7 @@ import { FaucetLogLevel, FaucetProcess } from "../common/FaucetProcess.js";
 import { ServiceManager } from "../common/ServiceManager.js";
 import { EthClaimManager } from "./EthClaimManager.js";
 import { EthWalletManager, TransactionResult } from "./EthWalletManager.js";
-import { ContractCaller } from "./rpc/index.js";
+import { ContractCaller, rpcErrorString } from "./rpc/index.js";
 import { resolveCallArgs } from "./CallArgs.js";
 import { SessionManager } from "../session/SessionManager.js";
 
@@ -66,10 +66,10 @@ export class EthWalletRefill {
         await ServiceManager.GetService(EthWalletManager).loadWalletState(); // refresh balance
         ServiceManager.GetService(FaucetProcess).emitLog(FaucetLogLevel.INFO, "Faucet wallet successfully refilled from vault contract.");
       } catch(err) {
-        ServiceManager.GetService(FaucetProcess).emitLog(FaucetLogLevel.WARNING, "Faucet wallet refill transaction reverted: " + err.toString());
+        ServiceManager.GetService(FaucetProcess).emitLog(FaucetLogLevel.WARNING, "Faucet wallet refill transaction reverted: " + rpcErrorString(err));
       }
     } catch(ex) {
-      ServiceManager.GetService(FaucetProcess).emitLog(FaucetLogLevel.WARNING, "Faucet wallet refill from vault contract failed: " + ex.toString());
+      ServiceManager.GetService(FaucetProcess).emitLog(FaucetLogLevel.WARNING, "Faucet wallet refill from vault contract failed: " + rpcErrorString(ex));
     }
   }
 

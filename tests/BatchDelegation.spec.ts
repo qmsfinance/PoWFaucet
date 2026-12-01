@@ -10,6 +10,7 @@ import { ServiceManager } from '../src/common/ServiceManager.js';
 import { ClaimTxStatus, EthClaimManager } from '../src/eth/EthClaimManager.js';
 import { FakeProvider } from './stubs/FakeProvider.js';
 import { FaucetDatabase } from '../src/db/FaucetDatabase.js';
+import { FaucetProcess } from '../src/common/FaucetProcess.js';
 import { FaucetSessionStatus, FaucetSessionStoreData } from '../src/session/FaucetSession.js';
 import { ModuleManager } from '../src/modules/ModuleManager.js';
 import { BATCHER_SALT, DETERMINISTIC_DEPLOYER, delegationCode, getBatcherAddress } from '../src/eth/claimtx/BatchDelegation.js';
@@ -190,6 +191,24 @@ describe("ETH Claim Batching (EIP-7702)", () => {
     expect(chain.sent[1].tx.type).to.equal("eip1559");
     expect(chain.sent[1].tx.to.toLowerCase()).to.equal("0x0000000000000000000000000000000000001001", "a plain transfer to the target");
     expect(chain.sent[1].tx.nonce).to.equal(44);
+  });
+
+  it("logs a failed delegation check without the endpoint URL, which can carry a key", async () => {
+    let chain = fakeChain({ deployerPresent: true, eip7702: true });
+    const key = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7dEf0hIj3k";
+    fakeProvider.injectResponse("eth_getCode", () => { throw new Error("HTTP request failed. URL: https://rpc.example.org/net/" + key); });
+    faucetConfig.ethClaimBatch = null;
+    let logs = sinon.spy(FaucetProcess.prototype, "emitLog");
+    try {
+      let { claims } = await start();
+      await claims.processQueue(); // the queue tick runs the delegation check
+      let lines = logs.getCalls().map((c) => String(c.args[1]));
+      expect(lines.some((l) => /delegation/i.test(l)), "the failure is logged").to.equal(true);
+      expect(lines.some((l) => l.includes(key)), "no log line carries the key").to.equal(false);
+    } finally {
+      logs.restore();
+    }
+    expect(chain.sent.length).to.equal(0);
   });
 
   it("leaves the wallet's code alone with ethIgnoreDelegate, batching off or on", async () => {

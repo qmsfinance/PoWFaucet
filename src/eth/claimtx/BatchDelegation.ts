@@ -1,7 +1,7 @@
 import { ServiceManager } from '../../common/ServiceManager.js';
 import { FaucetLogLevel, FaucetProcess } from '../../common/FaucetProcess.js';
 import { faucetConfig } from '../../config/FaucetConfig.js';
-import { getCreate2Address, Hex } from '../rpc/index.js';
+import { getCreate2Address, Hex, rpcErrorString } from '../rpc/index.js';
 import { EthWalletManager } from '../EthWalletManager.js';
 import { BATCHER_BYTECODE, BATCHER_RUNTIME_BYTECODE } from './BatcherArtifact.js';
 
@@ -83,7 +83,7 @@ export class BatchDelegation {
       done();
       return true;
     }, (err) => {
-      ServiceManager.GetService(FaucetProcess).emitLog(FaucetLogLevel.ERROR, failurePrefix + (err?.message || err));
+      ServiceManager.GetService(FaucetProcess).emitLog(FaucetLogLevel.ERROR, failurePrefix + rpcErrorString(err));
       return false;
     }).finally(() => {
       this.pending = null;
