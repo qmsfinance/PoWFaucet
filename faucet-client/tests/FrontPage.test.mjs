@@ -39,7 +39,7 @@ async function loadComponent(path, exports) {
 const { FaucetSession } = await loadComponent('../src/common/FaucetSession.ts', {});
 const { FrontPage } = await loadComponent('../src/components/frontpage/FrontPage.tsx', {
   default: require('react'), FaucetSession,
-  emitHook: async () => {}, emitHookSafe() {}, hasPlayableTask: () => false, PassportInfo: () => null,
+  emitHook: async () => {}, emitHookSafe() {}, hasPlayableTask: tasks => tasks?.length > 0, PassportInfo: () => null, RestoreSession: () => null,
 });
 const address = '0x1234567890abcdef1234567890abcdef12345678';
 const original = { session: 'original', status: 'claimable', target: address, start: 1, balance: '10', tasks: [] };
@@ -349,4 +349,67 @@ test('passport recovery content uses the inline Review error without a dialog', 
   assert.equal(calls.dialogs.length, 0);
   assert.equal(input.state.error.props.className, 'passport-error');
   assert.equal(input.renderError().props.children, input.state.error);
+});
+
+const running = { ...original, status: 'running', tasks: [{ module: 'pow', name: 'mining', timeout: 0 }] };
+
+async function mountStored(status, { modules = { pow: {} }, lookup, stored } = {}) {
+  const { page, calls, faucetContext } = setup(status, false);
+  page.props.faucetConfig.modules = modules;
+  if(stored !== undefined)
+    storage.set('powSessionStatus', stored);
+  if(lookup)
+    faucetContext.faucetApi.getSessionStatus = async () => { calls.checked++; return lookup(); };
+  page.componentDidMount?.();
+  await new Promise(resolve => setImmediate(resolve));
+  return { page, calls };
+}
+
+test('reload offers to continue a running mining session', async () => {
+  const { calls } = await mountStored(running);
+  assert.equal(calls.dialogs.length, 1);
+  assert.equal(calls.dialogs[0].applyButton.caption, 'Continue Mining');
+  assert.deepEqual(calls.navigated, []);
+  calls.dialogs[0].applyButton.applyFn();
+  assert.deepEqual(calls.navigated, ['/mine/original']);
+  assert.equal(calls.started, 0);
+});
+
+test('reload offers to claim a mined session', async () => {
+  const { calls } = await mountStored(original);
+  assert.equal(calls.dialogs.length, 1);
+  calls.dialogs[0].applyButton.applyFn();
+  assert.deepEqual(calls.navigated, ['/claim/original']);
+});
+
+test('reload opens the page normally when the stored session has nothing to continue', async () => {
+  const cases = [
+    [{ ...running, tasks: [] }],
+    [{ ...original, status: 'finished' }],
+    [{ ...original, status: 'failed' }],
+    [original, { lookup: () => undefined }],
+    [original, { lookup: () => { throw new Error('HTTP 404 Session not found'); } }],
+    [original, { stored: '{broken' }],
+    [original, { stored: '{"v":1,"id":"original"}' }],
+  ];
+  for(const [status, options] of cases) {
+    const { calls } = await mountStored(status, options);
+    assert.equal(calls.dialogs.length, 0);
+    assert.deepEqual(calls.navigated, []);
+  }
+});
+
+test('reload without pow leaves the stored session to the Review flow', async () => {
+  const { calls } = await mountStored(original, { modules: {} });
+  assert.equal(calls.checked, 0);
+  assert.equal(calls.dialogs.length, 0);
+});
+
+test('leaving the page before the lookup answers shows no dialog', async () => {
+  const { page, calls } = setup(running, false);
+  page.props.faucetConfig.modules = { pow: {} };
+  page.componentDidMount();
+  page.componentWillUnmount();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.dialogs.length, 0);
 });
