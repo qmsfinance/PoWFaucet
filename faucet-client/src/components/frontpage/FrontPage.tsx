@@ -5,6 +5,7 @@ import { useNavigate, NavigateFunction } from "react-router";
 import { FaucetInput } from './FaucetInput';
 import { IFaucetContext } from '../../common/FaucetContext';
 import { FaucetSession } from '../../common/FaucetSession';
+import { RestoreSession } from './RestoreSession';
 import { SlotOutlet } from '../../sdk/SlotOutlet';
 import { emitHook, emitHookSafe } from '../../sdk/hooks';
 import { PassportInfo } from '../passport/PassportInfo';
@@ -20,6 +21,18 @@ export interface IFrontPageProps {
 export class FrontPage extends React.PureComponent<IFrontPageProps> {
   private faucetInput = React.createRef<FaucetInput>();
   private pendingClaimSessionId: string | undefined;
+  private mounted = false;
+
+  public componentDidMount() {
+    this.mounted = true;
+    // without pow, the Review flow picks the stored session up on submit
+    if(this.props.faucetConfig.modules.pow)
+      this.offerStoredSession();
+  }
+
+  public componentWillUnmount() {
+    this.mounted = false;
+  }
 
 	public render(): React.ReactElement<IFrontPageProps> {
     return (
@@ -36,6 +49,51 @@ export class FrontPage extends React.PureComponent<IFrontPageProps> {
       </QmsLayout>
     );
 	}
+
+  /** offers to continue the session the mining page stored, if the server still has it open */
+  private async offerStoredSession(): Promise<void> {
+    try {
+      let recoveryInfo = FaucetSession.recoverSessionInfo();
+      if(!recoveryInfo)
+        return;
+      let sessionStatus = await this.props.faucetContext.faucetApi.getSessionStatus(recoveryInfo.id);
+      if(!this.mounted || !sessionStatus)
+        return;
+
+      let actionLabel: string;
+      let actionPath: string;
+      if(sessionStatus.status === "claimable") {
+        actionLabel = "Claim Rewards";
+        actionPath = "/claim/" + sessionStatus.session;
+      }
+      else if(sessionStatus.status === "running" && hasPlayableTask(sessionStatus.tasks)) {
+        // a module's session has that module's task, not "pow"
+        actionLabel = sessionStatus.tasks.some((task) => task.module === "pow") ? "Continue Mining" : "Continue Playing";
+        actionPath = "/mine/" + sessionStatus.session;
+      }
+      else
+        return;
+
+      this.props.faucetContext.showDialog({
+        title: "Restore Session",
+        size: "lg",
+        body: (
+          <RestoreSession
+            faucetConfig={this.props.faucetConfig}
+            sessionStatus={sessionStatus}
+          />
+        ),
+        applyButton: {
+          caption: actionLabel,
+          applyFn: () => this.props.navigateFn(actionPath),
+        },
+        closeButton: { caption: "Start new session" },
+      });
+    } catch(ex) {
+      // an unreadable record or a session the server no longer knows: the page opens as usual
+      console.log("could not restore the stored session", ex);
+    }
+  }
 
   private async onSubmitInputs(inputData: any, claimData?: any): Promise<void> {
     if(!this.props.faucetConfig.modules.pow && !inputData.module) {
